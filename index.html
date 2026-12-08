@@ -82,6 +82,8 @@ const pepCool=[0,0];
 // WJ_LOCK = seconds WASD is weakened after a wall jump (so holding W doesn't cancel it), SLAP_MIN = hand speed (m/s) needed for an arm-flick bounce,
 // SLAP_V = max bounce speed, SLAP_OFF / SLAP_LIFT = how much a wall bounce leans away from the wall / upward (it mostly goes where you look), SLAP_COOL = seconds per hand between bounces, DASH/DASH_UP = air dash speed / lift (one per jump), ARM = mouse arm speed multiplier
 const PEPPC={WALL:0.35,WJ_OUT:6.5,WJ_UP:5.6,WJ_COOL:0.3,WJ_LOCK:0.3,SLAP_MIN:2.5,SLAP_V:7.5,SLAP_COOL:0.22,SLAP_OFF:0.15,SLAP_LIFT:0.25,DASH:8.5,DASH_UP:1.8,ARM:1.6};
+// PC Q/E arm strength (desktop only, both movement modes): PUSH = how much of the hand's motion moves you, MAXV = top speed from arms (m/s)
+const PCARM={PUSH:0.6,MAXV:7};
 const pcSlapCool=[0,0],_wjN=V(),_slN=V();let pcWjCool=0,pcWjT=0,pcDashBuf=0,pcDashOk=true;
 function setPepMove(v){pepMove=!!v;try{localStorage.setItem('monkePepper',pepMove?'1':'0')}catch(e){}try{P.hist=[];P.was=false;if(P.wv)P.wv.set(0,0,0)}catch(e){}pepCool[0]=pepCool[1]=0}
 const grav=()=>GRAV*(pepMove?PEP.GRAV:1);
@@ -1455,7 +1457,7 @@ addEventListener('mousedown',e=>{btn[e.button]=true;if(!locked)renderer.domEleme
 addEventListener('mouseup',e=>btn[e.button]=false);
 $('help').addEventListener('click',()=>renderer.domElement.requestPointerLock());
 let hasPlayed=false;document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked){hasPlayed=true;document.body.classList.add('played');document.body.classList.remove('menu');try{gal.style.display='none'}catch(e){}}else if(hasPlayed)document.body.classList.add('menu');$('help').style.display=locked?'none':'flex'});
-$('msg').innerHTML='<b>WEB TAG</b><br><b>WASD</b> move &middot; <b>Arrow keys</b> rotate camera &middot; <b>Space</b> jump &middot; <b>Q / E</b> hold + mouse = left / right arm<br><b>Pepper mode:</b> Space by a wall = wall jump &middot; Q / E + push on ground/walls = arm move &middot; flick into a wall = bounce &middot; <b>Shift</b> in air = dash<br><b>P / V</b> third-person view<br><b>VR:</b> open this page in your headset browser and tap <b>ENTER VR</b>.<br>The lobby host can switch Casual / Tag in the lobby box.<br>';document.body.classList.remove('loading');
+$('msg').innerHTML='<b>WEB TAG</b><br><b>WASD</b> move &middot; <b>Arrow keys</b> rotate camera &middot; <b>Space</b> jump &middot; <b>Q / E</b> hold + mouse = left / right arm<br><b>Pepper mode:</b> Space by a wall = wall jump &middot; Q / E + push on ground/walls = arm move &middot; flick into a wall = bounce<br><b>P / V</b> third-person view<br><b>VR:</b> open this page in your headset browser and tap <b>ENTER VR</b>.<br>The lobby host can switch Casual / Tag in the lobby box.<br>';document.body.classList.remove('loading');
 addEventListener('mousemove',e=>{
   if(!locked)return;
   const act=[btn[0]||key.KeyQ,btn[2]||key.KeyE];
@@ -1528,14 +1530,6 @@ function stepPlayer(dt){
         P.vel.y=Math.max(P.vel.y,PEPPC.WJ_UP*SIZE);
         if(P.wv)P.wv.set(0,0,0);P.jumpBuf=0;P.jumpT=0.15;pcWjCool=PEPPC.WJ_COOL;pcWjT=PEPPC.WJ_LOCK;pcDashOk=true;sfxThump(0.7);sfxWhoosh(0.6)}
     }
-    // Pepper PC air dash: Shift in the air, once per jump (refreshed by landing or a wall jump)
-    if(pcDashBuf>0&&!P.gnd&&P.coy<=0&&pcDashOk){
-      let dx=-Math.sin(P.yaw)*forward+Math.cos(P.yaw)*strafe,dz=-Math.cos(P.yaw)*forward-Math.sin(P.yaw)*strafe;
-      if(!forward&&!strafe){dx=-Math.sin(P.yaw);dz=-Math.cos(P.yaw)}
-      const dl=Math.hypot(dx,dz)||1;dx/=dl;dz/=dl;
-      const hs=Math.max(PEPPC.DASH*SIZE,P.vel.x*dx+P.vel.z*dz);
-      P.vel.x=dx*hs;P.vel.z=dz*hs;P.vel.y=Math.max(P.vel.y,PEPPC.DASH_UP*SIZE);
-      if(P.wv)P.wv.set(0,0,0);pcDashOk=false;pcDashBuf=0;pcWjT=0.15;sfxWhoosh(0.8)}
   }
   let walkSp=0,mdx=0,mdz=0;
   if(pepMove){ // Pepper: WASD drives the body with smooth speed-up / slow-down (arms are cosmetic, see below)
@@ -1628,7 +1622,8 @@ function stepPlayer(dt){
   }
   if(P.jumpT>0){touching=false;P.touch[0]=P.touch[1]=false;P.ht[0]=P.ht[1]=false;disp.set(0,0,0)} // no hand-push while leaving the ground
   if(touching){
-    if(pepMove){const lim=PEP.MAXV*SIZE*dt*PEP.STEP;if(disp.length()>lim)disp.setLength(lim)} // no single-frame launches
+    disp.multiplyScalar(PCARM.PUSH); // PC arms push weaker than Quest
+    {const lim=PCARM.MAXV*SIZE*dt*PEP.STEP;if(disp.length()>lim)disp.setLength(lim)} // no single-frame launches
     moveBodyAt(P.pos,disp.x,disp.y,disp.z,Rs,_contacts);
     for(let k=0;k<2;k++)if(P.touch[k]){ // a hand that sank into a surface pushes the body back out (body collision still gets the last word)
       _hpos.x=P.pos.x+ow[k].x;_hpos.y=P.pos.y+ow[k].y;_hpos.z=P.pos.z+ow[k].z;const hx=_hpos.x,hy=_hpos.y,hz=_hpos.z;
@@ -1639,9 +1634,9 @@ function stepPlayer(dt){
     }
     P.hist.push(disp.clone().divideScalar(dt));if(P.hist.length>5)P.hist.shift();
     P.vel.set(0,0,0);P.hist.forEach(v=>P.vel.add(v));P.vel.divideScalar(P.hist.length);
-    {const mx=(pepMove?PEP.MAXV:MAXV)*SIZE;if(P.vel.length()>mx)P.vel.setLength(mx)}
+    {const mx=PCARM.MAXV*SIZE;if(P.vel.length()>mx)P.vel.setLength(mx)}
   }else{
-    if(P.was){const mx=(pepMove?PEP.MAXV:MAXV)*SIZE;P.vel.multiplyScalar(pepMove?PEP.FLING:1.12);if(P.vel.length()>mx)P.vel.setLength(mx);whooshSfx(P.vel.length())}
+    if(P.was){const mx=PCARM.MAXV*SIZE;P.vel.multiplyScalar(pepMove?PEP.FLING:1.12);if(P.vel.length()>mx)P.vel.setLength(mx);whooshSfx(P.vel.length())}
     P.hist=[];P.vel.y-=grav()*SIZE*dt;
     {const sp=P.vel.length(),cap=60*SIZE;if(sp>cap)P.vel.multiplyScalar(cap/sp)}
     moveBodyAt(P.pos,P.vel.x*dt,P.vel.y*dt,P.vel.z*dt,Rs,_contacts);
@@ -2569,7 +2564,7 @@ btn(main,()=>show('names'),()=>['Names and codes  >','#7c3aed']);
 btn(main,()=>show('mocap'),()=>[mocap.rec?'Mocap: REC '+mocapSecs()+'s  >':'Mocap  >',mocap.rec?'#d9534f':'#0ea5a4']);
 gb.className='pmb';gb.style.background='#2a9df4';gb.style.color='#fff';main.appendChild(gb);
 btn(main,resume,()=>['Resume','#444']);
-const hint=document.createElement('small');hint.innerHTML='WASD move, Space jump, Q / E + mouse = arms, R reset, P third person, T mic, M menu. Pepper: Space by wall = wall jump, Q/E flick into wall = bounce, Shift in air = dash';main.appendChild(hint);
+const hint=document.createElement('small');hint.innerHTML='WASD move, Space jump, Q / E + mouse = arms, R reset, P third person, T mic, M menu. Pepper: Space by wall = wall jump, Q/E flick into wall = bounce';main.appendChild(hint);
 back(cp);cp.appendChild(cosEl);
 {const sb2=btn(cp,()=>setStickShow(stickOn===1?0:1),()=>onoff(stickOn===1,'Show stick'));const sb3=btn(cp,()=>setStickShow(stickOn===2?0:2),()=>onoff(stickOn===2,'Manager stick'));const sb4=btn(cp,()=>setBadgeShow(badgeOn===1?0:1),()=>onoff(badgeOn===1,'Owner badge'));const sb5=btn(cp,()=>setBadgeShow(badgeOn===2?0:2),()=>onoff(badgeOn===2,'CC badge'));upds.push(()=>{sb2.style.display=(hasRole('mod',myRoles,myRole)||hasRole('owner',myRoles,myRole))?'':'none';sb3.style.display=(hasRole('owner',myRoles,myRole)||hasRole('manager',myRoles,myRole))?'':'none';sb4.style.display=hasRole('owner',myRoles,myRole)?'':'none';sb5.style.display=(hasRole('cc',myRoles,myRole)||hasRole('owner',myRoles,myRole))?'':'none'})} // 'Show stick' for mods + owners, 'Owner stick' and 'Owner badge' for owners only, 'CC badge' for content creators and owners (owners own every exclusive cosmetic)
 back(np);np.appendChild(mpEl);
