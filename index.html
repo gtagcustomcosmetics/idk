@@ -2740,7 +2740,7 @@ renderer.setAnimationLoop(()=>{
   if(renderer.xr.isPresenting){}
   else if(P.third){cam.position.copy(P.pos).addScaledVector(f,-3.2*SIZE).add(V(0,1.4*SIZE,0));cam.lookAt(P.pos)}
   else{P.g.rig.head.updateWorldMatrix(true,false);P.g.rig.head.getWorldPosition(_eyeP);_eyeP.add(_eyeV.copy(EYE_OFF).applyQuaternion(P.g.group.quaternion).multiplyScalar(SIZE));cam.position.copy(_eyeP);cam.rotation.set(P.pitch,P.yaw,0,'YXZ')}
-  $('sub').textContent=`Speed: ${P.vel.length().toFixed(1)} m/s`;
+  /* speed readout removed */
   if(P.tag)P.tag.visible=P.third;
   updateTagVis();
   setSelfHead(!P.third);renderer.render(scene,cam);setSelfHead(false);
