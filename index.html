@@ -80,8 +80,8 @@ const pepCool=[0,0];
 // ---- Pepper PC moves (desktop only, Pepper mode only) so PC players can keep up with Quest arm movement ----
 // WALL = how close a wall must be for a wall jump, WJ_OUT/WJ_UP = wall jump push away / up (m/s), WJ_COOL = seconds between wall jumps,
 // WJ_LOCK = seconds WASD is weakened after a wall jump (so holding W doesn't cancel it), SLAP_MIN = hand speed (m/s) needed for an arm-flick bounce,
-// SLAP_V = max bounce speed, SLAP_COOL = seconds per hand between bounces, DASH/DASH_UP = air dash speed / lift (one per jump), ARM = mouse arm speed multiplier
-const PEPPC={WALL:0.35,WJ_OUT:6.5,WJ_UP:5.6,WJ_COOL:0.3,WJ_LOCK:0.3,SLAP_MIN:2.5,SLAP_V:7.5,SLAP_COOL:0.22,DASH:8.5,DASH_UP:1.8,ARM:1.6};
+// SLAP_V = max bounce speed, SLAP_OFF / SLAP_LIFT = how much a wall bounce leans away from the wall / upward (it mostly goes where you look), SLAP_COOL = seconds per hand between bounces, DASH/DASH_UP = air dash speed / lift (one per jump), ARM = mouse arm speed multiplier
+const PEPPC={WALL:0.35,WJ_OUT:6.5,WJ_UP:5.6,WJ_COOL:0.3,WJ_LOCK:0.3,SLAP_MIN:2.5,SLAP_V:7.5,SLAP_COOL:0.22,SLAP_OFF:0.15,SLAP_LIFT:0.25,DASH:8.5,DASH_UP:1.8,ARM:1.6};
 const pcSlapCool=[0,0],_wjN=V(),_slN=V();let pcWjCool=0,pcWjT=0,pcDashBuf=0,pcDashOk=true;
 function setPepMove(v){pepMove=!!v;try{localStorage.setItem('monkePepper',pepMove?'1':'0')}catch(e){}try{P.hist=[];P.was=false;if(P.wv)P.wv.set(0,0,0)}catch(e){}pepCool[0]=pepCool[1]=0}
 const grav=()=>GRAV*(pepMove?PEP.GRAV:1);
@@ -1613,9 +1613,13 @@ function stepPlayer(dt){
     // Pepper PC arm flick: hold Q / E and whip the mouse so the hand slams a wall or the ground, and you bounce off it
     if(pepMove&&act[k]&&!P.proc[k]&&!P.touch[k]&&pcSlapCool[k]<=0&&MapCol.near(wx,wy,wz,RHs+0.06)){ // only when the hand isn't already grabbing
       const n=handNormal(wx,wy,wz,RHs+0.06,_slN);
-      if(n&&Math.abs(n.y)<0.75){ // walls only: ground bounces made you bob in placeconst into=-(_dl.x*n.x+_dl.y*n.y+_dl.z*n.z)/dt; // how fast the hand is moving into the surface
+      if(n&&Math.abs(n.y)<0.75){ /* walls only: ground bounces made you bob in place */const into=-(_dl.x*n.x+_dl.y*n.y+_dl.z*n.z)/dt; // how fast the hand is moving into the surface
         if(into>PEPPC.SLAP_MIN*SIZE){const s=Math.min(PEPPC.SLAP_V*SIZE,into*0.9),cur=P.vel.dot(n);
-          if(cur<s)P.vel.addScaledVector(n,s-cur);
+          { /* bounce the way you're LOOKING (camera), not straight off the wall */
+            const cp=P.third?0:Math.cos(P.pitch);_wjN.set(-Math.sin(P.yaw)*(P.third?1:cp),P.third?0:Math.sin(P.pitch),-Math.cos(P.yaw)*(P.third?1:cp));
+            const dn=_wjN.dot(n);if(dn<0)_wjN.addScaledVector(n,-dn); /* looking into the wall: slide along it instead */
+            _wjN.addScaledVector(n,PEPPC.SLAP_OFF);_wjN.y+=PEPPC.SLAP_LIFT;_wjN.normalize(); /* tiny push off the wall + a little lift so you don't scrape */
+            const sp=Math.max(s,P.vel.dot(_wjN));P.vel.copy(_wjN).multiplyScalar(sp)}
           if(n.y>0.3){P.jumpT=Math.max(P.jumpT,0.12);P.coy=0} // bounced off the ground: leave it
           if(P.wv&&Math.abs(n.y)<0.75)pcWjT=Math.max(pcWjT,0.2);
           pcSlapCool[k]=PEPPC.SLAP_COOL;pcDashOk=true;handHit(k,into);P.ht[k]=false;whooshSfx(s)}}
