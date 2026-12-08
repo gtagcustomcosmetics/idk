@@ -1455,7 +1455,7 @@ addEventListener('mousedown',e=>{btn[e.button]=true;if(!locked)renderer.domEleme
 addEventListener('mouseup',e=>btn[e.button]=false);
 $('help').addEventListener('click',()=>renderer.domElement.requestPointerLock());
 let hasPlayed=false;document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked){hasPlayed=true;document.body.classList.add('played');document.body.classList.remove('menu');try{gal.style.display='none'}catch(e){}}else if(hasPlayed)document.body.classList.add('menu');$('help').style.display=locked?'none':'flex'});
-$('msg').innerHTML='<b>WEB TAG</b><br><b>WASD</b> move &middot; <b>Arrow keys</b> rotate camera &middot; <b>Space</b> jump &middot; <b>Q / E</b> hold + mouse = left / right arm<br><b>Pepper mode:</b> Space by a wall = wall jump &middot; Q / E + flick into a wall = bounce &middot; <b>Shift</b> in air = dash<br><b>P / V</b> third-person view<br><b>VR:</b> open this page in your headset browser and tap <b>ENTER VR</b>.<br>The lobby host can switch Casual / Tag in the lobby box.<br>';document.body.classList.remove('loading');
+$('msg').innerHTML='<b>WEB TAG</b><br><b>WASD</b> move &middot; <b>Arrow keys</b> rotate camera &middot; <b>Space</b> jump &middot; <b>Q / E</b> hold + mouse = left / right arm<br><b>Pepper mode:</b> Space by a wall = wall jump &middot; Q / E + push on ground/walls = arm move &middot; flick into a wall = bounce &middot; <b>Shift</b> in air = dash<br><b>P / V</b> third-person view<br><b>VR:</b> open this page in your headset browser and tap <b>ENTER VR</b>.<br>The lobby host can switch Casual / Tag in the lobby box.<br>';document.body.classList.remove('loading');
 addEventListener('mousemove',e=>{
   if(!locked)return;
   const act=[btn[0]||key.KeyQ,btn[2]||key.KeyE];
@@ -1601,11 +1601,19 @@ function stepPlayer(dt){
     armOffset(P.g,k,P.a[k],P.b[k],off[k]);ow[k].copy(off[k]).applyQuaternion(gq).multiplyScalar(SIZE);
     _p.copy(P.prev[k]).applyQuaternion(gq).multiplyScalar(SIZE);_dl.subVectors(ow[k],_p);
     const wx=P.pos.x+ow[k].x,wy=P.pos.y+ow[k].y,wz=P.pos.z+ow[k].z;
-    if(!P.proc[k]&&!pepMove&&MapCol.near(wx,wy,wz,RHs+0.03)){disp.sub(_dl);touching=true;P.touch[k]=true;handHit(k,_dl.length()/dt)}else{P.touch[k]=false;P.ht[k]=false}
+    if(!P.proc[k]&&!pepMove&&MapCol.near(wx,wy,wz,RHs+0.03)){disp.sub(_dl);touching=true;P.touch[k]=true;handHit(k,_dl.length()/dt)}
+    else if(!P.proc[k]&&pepMove&&act[k]){ // Pepper PC: a held arm (Q / E) grabs the ground/walls and pushes you, like Quest arm movement
+      const nr=RHs+0.03+PEP.REACH*SIZE;
+      if(pepCool[k]>0){pepCool[k]-=dt;P.touch[k]=false;P.ht[k]=false}
+      else if(MapCol.near(wx,wy,wz,nr)){const n=handNormal(wx,wy,wz,nr,_slN);
+        if(n&&(_dl.x*n.x+_dl.y*n.y+_dl.z*n.z)>PEP.RELEASE*SIZE*dt){pepCool[k]=PEP.COOL;P.touch[k]=false;P.ht[k]=false} // pulling away lets go
+        else{disp.sub(_dl);touching=true;P.touch[k]=true;handHit(k,_dl.length()/dt)}}
+      else{P.touch[k]=false;P.ht[k]=false}
+    }else{P.touch[k]=false;P.ht[k]=false}
     // Pepper PC arm flick: hold Q / E and whip the mouse so the hand slams a wall or the ground, and you bounce off it
-    if(pepMove&&act[k]&&!P.proc[k]&&pcSlapCool[k]<=0&&MapCol.near(wx,wy,wz,RHs+0.06)){
+    if(pepMove&&act[k]&&!P.proc[k]&&!P.touch[k]&&pcSlapCool[k]<=0&&MapCol.near(wx,wy,wz,RHs+0.06)){ // only when the hand isn't already grabbing
       const n=handNormal(wx,wy,wz,RHs+0.06,_slN);
-      if(n){const into=-(_dl.x*n.x+_dl.y*n.y+_dl.z*n.z)/dt; // how fast the hand is moving into the surface
+      if(n&&Math.abs(n.y)<0.75){ // walls only: ground bounces made you bob in placeconst into=-(_dl.x*n.x+_dl.y*n.y+_dl.z*n.z)/dt; // how fast the hand is moving into the surface
         if(into>PEPPC.SLAP_MIN*SIZE){const s=Math.min(PEPPC.SLAP_V*SIZE,into*0.9),cur=P.vel.dot(n);
           if(cur<s)P.vel.addScaledVector(n,s-cur);
           if(n.y>0.3){P.jumpT=Math.max(P.jumpT,0.12);P.coy=0} // bounced off the ground: leave it
@@ -1616,6 +1624,7 @@ function stepPlayer(dt){
   }
   if(P.jumpT>0){touching=false;P.touch[0]=P.touch[1]=false;P.ht[0]=P.ht[1]=false;disp.set(0,0,0)} // no hand-push while leaving the ground
   if(touching){
+    if(pepMove){const lim=PEP.MAXV*SIZE*dt*PEP.STEP;if(disp.length()>lim)disp.setLength(lim)} // no single-frame launches
     moveBodyAt(P.pos,disp.x,disp.y,disp.z,Rs,_contacts);
     for(let k=0;k<2;k++)if(P.touch[k]){ // a hand that sank into a surface pushes the body back out (body collision still gets the last word)
       _hpos.x=P.pos.x+ow[k].x;_hpos.y=P.pos.y+ow[k].y;_hpos.z=P.pos.z+ow[k].z;const hx=_hpos.x,hy=_hpos.y,hz=_hpos.z;
