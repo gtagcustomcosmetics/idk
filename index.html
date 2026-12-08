@@ -71,6 +71,14 @@ import {VRButton} from 'three/addons/webxr/VRButton.js';
 
 const $=id=>document.getElementById(id), V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 const R=0.55, RH=0.1, GRAV=9.8, MAXV=12, SENS=0.005, LOOK=0.0025, PI=Math.PI;
+// ---- Pepper movement (menu toggle "Movement: OLD / PEPPER"). Saved per player; only changes YOUR movement, so it works in any lobby. ----
+// GRAV = gravity multiplier, REACH = extra grab range, RELEASE = how fast a hand must pull away from a surface to let go (m/s),
+// COOL = seconds a released hand ignores the surface, FLING = release boost, MAXV = speed cap, STEP = max hand push per frame (x MAXV*dt)
+const PEP={GRAV:0.72,REACH:0.06,RELEASE:0.4,COOL:0.12,FLING:1.08,MAXV:11,STEP:1.6};
+let pepMove=false;try{pepMove=localStorage.getItem('monkePepper')==='1'}catch(e){}
+const pepCool=[0,0];
+function setPepMove(v){pepMove=!!v;try{localStorage.setItem('monkePepper',pepMove?'1':'0')}catch(e){}try{P.hist=[];P.was=false;if(P.wv)P.wv.set(0,0,0)}catch(e){}pepCool[0]=pepCool[1]=0}
+const grav=()=>GRAV*(pepMove?PEP.GRAV:1);
 const SIZE=1; // (size changer removed)
 // The player model's body hangs only ~0.05 below its origin, but the collision sphere (radius R) is centered on that origin, so the body used to rest ~0.5 above the ground.
 // BODY_LIFT moves the collision sphere up relative to the model so the body rests just above the ground (the head/camera stay where they were relative to the model).
@@ -245,6 +253,9 @@ function bodyResponse(vel,contacts){
 }
 
 const _contacts=[],_hpos={x:0,y:0,z:0};
+// surface normal near a hand (average of the faces it would be pushed out of); null if nothing is close
+const _hn=[],_hnp={x:0,y:0,z:0};
+function handNormal(x,y,z,r,out){_hn.length=0;_hnp.x=x;_hnp.y=y;_hnp.z=z;MapCol.pushOut(_hnp,r,_hn);out.set(0,0,0);for(let i=0;i<_hn.length;i+=3){out.x+=_hn[i];out.y+=_hn[i+1];out.z+=_hn[i+2]}return out.lengthSq()>1e-8?out.normalize():null}
 
 // ---------- map mesh collision / ground detection ----------
 // Use the actual triangles from the currently loaded map for ground checks.
@@ -853,7 +864,9 @@ function resetNet(){
 // the free PeerJS broker drops idle/backgrounded tabs. When that happens the lobby name is released and new players
 // would start a second, separate lobby, so always try to reconnect to the broker.
 function keepBroker(p){p.on('disconnected',()=>setTimeout(()=>{if(!p.destroyed&&p.disconnected){try{p.reconnect()}catch(e){}}},1000))}
+const OFFLINE=true; // multiplayer removed: set to false to bring lobbies back
 function joinLobby(){
+  if(OFFLINE){setStat('Offline');return}
   if(amBanned()){setStat('This account is banned from multiplayer');return}
   if(!window.Peer){setStat('Multiplayer library failed to load');return}
   if(net)return;
@@ -1470,7 +1483,13 @@ function stepPlayer(dt){
   const forward=(key.KeyW?1:0)-(key.KeyS?1:0);
   const strafe=(key.KeyD?1:0)-(key.KeyA?1:0);
   let walkSp=0,mdx=0,mdz=0;
-  if(forward||strafe){
+  if(pepMove){ // Pepper: WASD drives the body with smooth speed-up / slow-down (arms are cosmetic, see below)
+    if(forward||strafe){mdx=-Math.sin(P.yaw)*forward+Math.cos(P.yaw)*strafe;mdz=-Math.cos(P.yaw)*forward-Math.sin(P.yaw)*strafe;const ml=Math.hypot(mdx,mdz)||1;mdx/=ml;mdz/=ml}
+    if(!P.wv)P.wv=V();const tg=5.5*SIZE,kk=1-Math.exp(-(forward||strafe?12:16)*dt);
+    P.wv.x+=(mdx*tg-P.wv.x)*kk;P.wv.z+=(mdz*tg-P.wv.z)*kk;
+    if(P.wv.x*P.wv.x+P.wv.z*P.wv.z>1e-6){const x0=P.pos.x,z0=P.pos.z;moveBodyAt(P.pos,P.wv.x*dt,0,P.wv.z*dt,Rs,_contacts);
+      const ax=(P.pos.x-x0)/dt,az=(P.pos.z-z0)/dt;walkSp=Math.hypot(ax,az);P.wv.x=ax;P.wv.z=az} // walls stop you instead of building up speed
+  }else if(forward||strafe){
     const mag=Math.hypot(forward,strafe);
     const speed=5.5*SIZE*dt/mag;
     mdx=-Math.sin(P.yaw)*forward+Math.cos(P.yaw)*strafe;mdz=-Math.cos(P.yaw)*forward-Math.sin(P.yaw)*strafe;
@@ -1525,7 +1544,7 @@ function stepPlayer(dt){
     armOffset(P.g,k,P.a[k],P.b[k],off[k]);ow[k].copy(off[k]).applyQuaternion(gq).multiplyScalar(SIZE);
     _p.copy(P.prev[k]).applyQuaternion(gq).multiplyScalar(SIZE);_dl.subVectors(ow[k],_p);
     const wx=P.pos.x+ow[k].x,wy=P.pos.y+ow[k].y,wz=P.pos.z+ow[k].z;
-    if(!P.proc[k]&&MapCol.near(wx,wy,wz,RHs+0.03)){disp.sub(_dl);touching=true;P.touch[k]=true;handHit(k,_dl.length()/dt)}else{P.touch[k]=false;P.ht[k]=false}
+    if(!P.proc[k]&&!pepMove&&MapCol.near(wx,wy,wz,RHs+0.03)){disp.sub(_dl);touching=true;P.touch[k]=true;handHit(k,_dl.length()/dt)}else{P.touch[k]=false;P.ht[k]=false}
     P.prev[k].copy(off[k]);
   }
   if(P.jumpT>0){touching=false;P.touch[0]=P.touch[1]=false;P.ht[0]=P.ht[1]=false;disp.set(0,0,0)} // no hand-push while leaving the ground
@@ -1540,10 +1559,10 @@ function stepPlayer(dt){
     }
     P.hist.push(disp.clone().divideScalar(dt));if(P.hist.length>5)P.hist.shift();
     P.vel.set(0,0,0);P.hist.forEach(v=>P.vel.add(v));P.vel.divideScalar(P.hist.length);
-    if(P.vel.length()>(MAXV*SIZE))P.vel.setLength((MAXV*SIZE));
+    {const mx=(pepMove?PEP.MAXV:MAXV)*SIZE;if(P.vel.length()>mx)P.vel.setLength(mx)}
   }else{
-    if(P.was){P.vel.multiplyScalar(1.12);if(P.vel.length()>(MAXV*SIZE))P.vel.setLength((MAXV*SIZE));whooshSfx(P.vel.length())}
-    P.hist=[];P.vel.y-=GRAV*SIZE*dt;
+    if(P.was){const mx=(pepMove?PEP.MAXV:MAXV)*SIZE;P.vel.multiplyScalar(pepMove?PEP.FLING:1.12);if(P.vel.length()>mx)P.vel.setLength(mx);whooshSfx(P.vel.length())}
+    P.hist=[];P.vel.y-=grav()*SIZE*dt;
     {const sp=P.vel.length(),cap=60*SIZE;if(sp>cap)P.vel.multiplyScalar(cap/sp)}
     moveBodyAt(P.pos,P.vel.x*dt,P.vel.y*dt,P.vel.z*dt,Rs,_contacts);
   }
@@ -1597,7 +1616,7 @@ const _headBaseQ=P.g.rig.head.quaternion.clone(),_headWorldQ=new THREE.Quaternio
 const SNAP=PI/6,SMOOTH=PI*0.6,_Y=V(0,1,0),TURN_NAMES=['Off','Snap','Smooth'];let vrSnap=false;
 let turnMode=1; // 0 = off, 1 = snap, 2 = smooth (right stick left/right)
 try{const sv=localStorage.getItem('monkeTurn');if(sv!==null&&+sv>=0&&+sv<=2)turnMode=+sv}catch(e){}
-const _vrEye=V(),_vrEyeO=V(),_vrEyeT=V();
+const _vrEye=V(),_vrEyeO=V(),_vrEyeT=V(),_pepN=V();
 function stepVR(dt){
   rig.position.sub(tpOff);rig.updateMatrixWorld(true);const xc=renderer.xr.getCamera();
   const head=()=>rig.localToWorld(_hd.copy(xc.position));
@@ -1618,11 +1637,22 @@ function stepVR(dt){
     P.touch[k]=false;const bh=byHand[k];if(!bh){vrPrev[k]=null;continue}
     w[k]=rig.localToWorld(bh.grip.position.clone());const ow=w[k].clone().sub(hp);
     if(!vrPrev[k])vrPrev[k]=ow.clone();
+    if(pepMove){ // Pepper: bigger grab range, and a hand pulling AWAY from the surface lets go instead of sticking
+      const hd=ow.clone().sub(vrPrev[k]),nr=RHs+0.03+PEP.REACH*SIZE;
+      if(pepCool[k]>0){pepCool[k]-=dt;P.ht[k]=false;vrPrev[k].copy(ow);continue}
+      if(MapCol.near(w[k].x,w[k].y,w[k].z,nr)){
+        const n=handNormal(w[k].x,w[k].y,w[k].z,nr,_pepN);
+        if(n&&hd.dot(n)>PEP.RELEASE*SIZE*dt){pepCool[k]=PEP.COOL;P.ht[k]=false}
+        else{disp.sub(hd);touching=true;P.touch[k]=true;handHit(k,hd.length()/dt)}
+      }else P.ht[k]=false;
+      vrPrev[k].copy(ow);continue;
+    }
     if(MapCol.near(w[k].x,w[k].y,w[k].z,RHs+0.03)){disp.sub(ow.clone().sub(vrPrev[k]));touching=true;P.touch[k]=true;handHit(k,ow.clone().sub(vrPrev[k]).length()/dt)}else P.ht[k]=false;
     vrPrev[k].copy(ow);
   }
   const mv=V();
   if(touching){
+    if(pepMove){const lim=PEP.MAXV*SIZE*dt*PEP.STEP;if(disp.length()>lim)disp.setLength(lim)} // no single-frame launches (flying glitch)
     mv.copy(disp);
     for(let k=0;k<2;k++)if(P.touch[k]){
       _hpos.x=w[k].x+mv.x;_hpos.y=w[k].y+mv.y;_hpos.z=w[k].z+mv.z;const hx=_hpos.x,hy=_hpos.y,hz=_hpos.z;
@@ -1633,10 +1663,10 @@ function stepVR(dt){
     }
     P.hist.push(mv.clone().divideScalar(dt));if(P.hist.length>5)P.hist.shift();
     P.vel.set(0,0,0);P.hist.forEach(v=>P.vel.add(v));P.vel.divideScalar(P.hist.length);
-    if(P.vel.length()>(MAXV*SIZE))P.vel.setLength((MAXV*SIZE));
+    {const mx=(pepMove?PEP.MAXV:MAXV)*SIZE;if(P.vel.length()>mx)P.vel.setLength(mx)}
   }else{
-    if(P.was){P.vel.multiplyScalar(1.12);if(P.vel.length()>(MAXV*SIZE))P.vel.setLength((MAXV*SIZE));whooshSfx(P.vel.length())}
-    P.hist=[];P.vel.y-=GRAV*SIZE*dt;
+    if(P.was){const mx=(pepMove?PEP.MAXV:MAXV)*SIZE;P.vel.multiplyScalar(pepMove?PEP.FLING:1.12);if(P.vel.length()>mx)P.vel.setLength(mx);whooshSfx(P.vel.length())}
+    P.hist=[];P.vel.y-=grav()*SIZE*dt;
     {const sp=P.vel.length(),cap=60*SIZE;if(sp>cap)P.vel.multiplyScalar(cap/sp)}
     mv.copy(P.vel).multiplyScalar(dt);
   }
@@ -1784,7 +1814,7 @@ function mocapExport(){
   }catch(e){console.error(e);if(lvl<1){run(lvl+1);return}mocap.busy=false;mocapSay('Export failed: '+String(e.message).slice(0,40))}},30);
   run(0);
 }
-const menuIds=['mic','hear','sfx','turn','mode','cam','cos','names','mocap','close'];
+const menuIds=['mic','hear','sfx','turn','pep','mode','cam','cos','names','mocap','close'];
 const MAIN_BTNS=menuIds.map((id,i)=>({id,x:40,y:58+i*45,w:432,h:40}));
 // cosmetics page: hat thumbnails (5 per row), hat colors, fur colors, back button
 const COS_BTNS=[];
@@ -1834,7 +1864,7 @@ function hatThumb(hi,ci){
   return c;
 }
 function drawMenu(){
-  const key=menuPage+'|'+menuHover+'|'+cos.hat+'|'+cos.col+'|'+cos.fur+'|'+'|'+stickOn+'|'+myRole+'|'+myUid+'|'+vrAcct.msg+'|'+vrAcct.email.length+'|'+vrAcct.pass.length+'|'+micOn+'|'+micOK+'|'+hearOn+'|'+sfxOn+'|'+turnMode+'|'+game.mode+'|'+isHost()+'|'+modeLeft()+'|'+mocap.rec+'|'+(mocap.times.length>>4)+'|'+mocap.busy+'|'+mocap.msg+'|'+mocap.map+'|'+mocap.players+'|'+myName()+'|'+roomCode+'|'+pubCode+'|'+headphoneOffset.x+'|'+headphoneOffset.y+'|'+stickOn+'|'+badgeOn;
+  const key=menuPage+'|'+menuHover+'|'+cos.hat+'|'+cos.col+'|'+cos.fur+'|'+'|'+stickOn+'|'+myRole+'|'+myUid+'|'+vrAcct.msg+'|'+vrAcct.email.length+'|'+vrAcct.pass.length+'|'+micOn+'|'+micOK+'|'+hearOn+'|'+sfxOn+'|'+turnMode+'|'+game.mode+'|'+isHost()+'|'+modeLeft()+'|'+mocap.rec+'|'+(mocap.times.length>>4)+'|'+mocap.busy+'|'+mocap.msg+'|'+mocap.map+'|'+mocap.players+'|'+myName()+'|'+roomCode+'|'+pubCode+'|'+headphoneOffset.x+'|'+headphoneOffset.y+'|'+stickOn+'|'+badgeOn+'|'+pepMove;
   if(key===menuDrawKey)return;menuDrawKey=key;
   const x=menuCx;x.clearRect(0,0,MW,MH);
   x.fillStyle='rgba(0,0,0,.88)';rr(0,0,MW,MH,28);x.fill();
@@ -1916,6 +1946,7 @@ function drawMenu(){
     else if(b.id==='hear'){col=hearOn?'#3ecf6a':'#d9534f';fg=hearOn?'#000':'#fff';txt='Hear others: '+(hearOn?'ON':'OFF')}
     else if(b.id==='sfx'){col=sfxOn?'#3ecf6a':'#d9534f';fg=sfxOn?'#000':'#fff';txt='Sounds: '+(sfxOn?'ON':'OFF')}
     else if(b.id==='turn'){col=turnMode?'#3b82f6':'#666';txt='Turning: '+TURN_NAMES[turnMode]}
+    else if(b.id==='pep'){col=pepMove?'#e11d48':'#444';txt='Movement: '+(pepMove?'PEPPER':'OLD')}
     else if(b.id==='mode'){col=isHost()?'#b45309':'#444';txt='Game mode: '+(game.mode==='tag'?'TAG':'CASUAL')+(isHost()?(modeLeft()?'  ('+fmtT(modeLeft())+')':''):' (host only)')}
     else if(b.id==='cam'){col='#8b5cf6';txt='Bring camera to me'}
     else if(b.id==='cos'){col='#db2777';txt='Cosmetics  >'}
@@ -1925,7 +1956,7 @@ function drawMenu(){
     if(i===menuHover){x.strokeStyle='#fff';x.lineWidth=4;rr(b.x,b.y,b.w,b.h,12);x.stroke()}
     x.fillStyle=fg;x.font='19px "Press Start 2P", Pixelify, WebTag, sans-serif';x.fillText(txt,b.x+b.w/2,b.y+b.h/2+6,b.w-16);
   });
-  x.fillStyle='#888';x.font='12px sans-serif';x.textAlign='center';x.fillText('build: hp-menu-1',MW/2,MH-5);
+  x.fillStyle='#888';x.font='12px sans-serif';x.textAlign='center';x.fillText('build: pepper-offline-1',MW/2,MH-5);
   menuTex.needsUpdate=true;
 }
 const ctrls=[0,1].map(i=>renderer.xr.getController(i));
@@ -1947,6 +1978,7 @@ function menuClick(id){
   else if(id==='hear')setHear(!hearOn);
   else if(id==='sfx'){setSfx(!sfxOn);if(sfxOn)sfxClick()}
   else if(id==='turn'){turnMode=(turnMode+1)%3;vrSnap=false;try{localStorage.setItem('monkeTurn',turnMode)}catch(e){}}
+  else if(id==='pep')setPepMove(!pepMove);
   else if(id==='mode'){if(isHost())hostSetMode(game.mode==='tag'?'free':'tag')}
   else if(id==='cam'){camBring();setMenu(false)}
   else if(id==='cos'){menuPage='cos';menuHover=-1;menuDrawKey=''}
@@ -2445,6 +2477,7 @@ const back=pg=>btn(pg,()=>show('main'),()=>['< Back','#555']);
 btn(main,()=>setMic(!micOn),()=>onoff(micOn,'Mic',micOn&&micOK===false?' (no mic)':''));
 btn(main,()=>setHear(!hearOn),()=>onoff(hearOn,'Hear others'));
 btn(main,()=>{setSfx(!sfxOn);if(sfxOn)sfxClick()},()=>onoff(sfxOn,'Sounds'));
+btn(main,()=>setPepMove(!pepMove),()=>['Movement: '+(pepMove?'PEPPER':'OLD'),pepMove?'#e11d48':'#444']);
 btn(main,()=>{if(isHost())hostSetMode(game.mode==='tag'?'free':'tag')},()=>['Game mode: '+(game.mode==='tag'?'TAG':'CASUAL')+(isHost()?(modeLeft()?'  ('+fmtT(modeLeft())+')':''):' (host only)'),isHost()&&!modeLeft()?'#b45309':'#444']);
 btn(main,()=>{camBring();resume()},()=>['Bring camera to me','#8b5cf6']);
 btn(main,()=>show('cos'),()=>['Cosmetics  >','#db2777']);
