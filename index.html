@@ -1467,6 +1467,26 @@ const _o=V(),_p=V(),_dl=V(),disp=V(),gq=new THREE.Quaternion();
 const PG={STANCE:0.6,REACH:0.45,LIFT:0.35,STRIDE:1.5};
 const PL=[0,1].map(()=>({from:V(),to:V(),cur:V(),swing:false,ok:false,ik:false}));
 const _pgF=V(),_pgR=V(),_pgS=V(),_pgD=V(),_pgP=V(),_pgQ=new THREE.Quaternion();
+// Idle stance: keep the last planted hand if it's still in reach, otherwise step it to a relaxed spot a bit forward and out
+// from the shoulder, snapped to the ground. Visual only (no hand collision while idle). Returns false if there's no ground in reach.
+const _idS=V(),_idT=V(),_idD=V(),_idQ=new THREE.Quaternion();
+function idleRest(k,gq,gFw,gRt,dt){
+  const st=PL[k],len=P.g.rig.len[k]*SIZE,side=k?1:-1,RHs=RH*SIZE;
+  _idS.copy(P.g.rig.sh[k]).applyQuaternion(gq).multiplyScalar(SIZE).add(P.pos); // shoulder
+  const x=_idS.x+gFw.x*0.35*len+gRt.x*side*0.2*len,z=_idS.z+gFw.z*0.35*len+gRt.z*side*0.2*len,gy=hgt(x,z,_idS.y+0.4*SIZE);
+  if(!Number.isFinite(gy)||_idS.y-gy>len*1.05){st.ok=false;return false}
+  _idT.set(x,gy+RHs,z);
+  if(!st.ok){ // start from where the hand is right now so it doesn't pop
+    armOffset(P.g,k,P.a[k],P.b[k],st.cur);st.cur.applyQuaternion(gq).multiplyScalar(SIZE).add(P.pos);
+    st.ok=true;st.to.copy(_idT);st.swing=true}
+  if(st.to.distanceTo(_idS)>len*0.98||Math.abs(st.to.y-gy-RHs)>0.3*len){st.to.copy(_idT);st.swing=true} // out of reach: re-plant
+  if(st.swing){st.cur.lerp(st.to,1-Math.exp(-12*dt));if(st.cur.distanceTo(st.to)<0.01*len){st.cur.copy(st.to);st.swing=false}}
+  else st.cur.copy(st.to);
+  P.proc[k]=true;P.touch[k]=false;P.ht[k]=false;
+  _idD.subVectors(st.cur,_idS).applyQuaternion(_idQ.copy(gq).invert()).normalize(); // keep P.a / P.b in sync so Q/E doesn't pop
+  P.a[k]=Math.max(-1.4,Math.min(1.6,Math.asin(Math.max(-1,Math.min(1,_idD.z)))));
+  P.b[k]=Math.max(-0.3,Math.min(1.5,Math.atan2((k?-1:1)*_idD.x,-_idD.y)));
+  return true}
 // Pepper: move a hand point out of the map (onto the ground or a wall). Returns true if it had to move.
 const _pepH=V(),_pepHp={x:0,y:0,z:0};
 function pepRest(h,r){
@@ -1541,6 +1561,8 @@ function stepPlayer(dt){
       _pgD.subVectors(st.cur,_pgS).applyQuaternion(_pgQ.copy(gq).invert()).normalize();
       P.a[k]=Math.max(-1.4,Math.min(1.6,Math.asin(Math.max(-1,Math.min(1,_pgD.z)))));
       P.b[k]=Math.max(-0.3,Math.min(1.5,Math.atan2((k?-1:1)*_pgD.x,-_pgD.y)));
+    }else if(P.coy>0&&P.jumpT<=0&&idleRest(k,gq,gFw,gRt,dt)){
+      // standing still: hands stay planted on the ground (elbows bent) instead of hanging straight down into the floor
     }else{
       PL[k].ok=false;
       if(!P.touch[k]){P.a[k]+=(0-P.a[k])*Math.min(1,6*dt);P.b[k]+=(0.15-P.b[k])*Math.min(1,6*dt)}
@@ -1967,7 +1989,7 @@ function drawMenu(){
     if(i===menuHover){x.strokeStyle='#fff';x.lineWidth=4;rr(b.x,b.y,b.w,b.h,12);x.stroke()}
     x.fillStyle=fg;x.font='19px "Press Start 2P", Pixelify, WebTag, sans-serif';x.fillText(txt,b.x+b.w/2,b.y+b.h/2+6,b.w-16);
   });
-  x.fillStyle='#888';x.font='12px sans-serif';x.textAlign='center';x.fillText('build: pepper-hands-1',MW/2,MH-5);
+  x.fillStyle='#888';x.font='12px sans-serif';x.textAlign='center';x.fillText('build: idle-hands-1',MW/2,MH-5);
   menuTex.needsUpdate=true;
 }
 const ctrls=[0,1].map(i=>renderer.xr.getController(i));
