@@ -1467,6 +1467,13 @@ const _o=V(),_p=V(),_dl=V(),disp=V(),gq=new THREE.Quaternion();
 const PG={STANCE:0.6,REACH:0.45,LIFT:0.35,STRIDE:1.5};
 const PL=[0,1].map(()=>({from:V(),to:V(),cur:V(),swing:false,ok:false,ik:false}));
 const _pgF=V(),_pgR=V(),_pgS=V(),_pgD=V(),_pgP=V(),_pgQ=new THREE.Quaternion();
+// Pepper: move a hand point out of the map (onto the ground or a wall). Returns true if it had to move.
+const _pepH=V(),_pepHp={x:0,y:0,z:0};
+function pepRest(h,r){
+  let moved=false;const gy=hgt(h.x,h.z,h.y+0.3*SIZE);
+  if(Number.isFinite(gy)&&h.y<gy+r){h.y=gy+r;moved=true}
+  _pepHp.x=h.x;_pepHp.y=h.y;_pepHp.z=h.z;if(MapCol.pushOut(_pepHp,r,null)){h.set(_pepHp.x,_pepHp.y,_pepHp.z);moved=true}
+  return moved}
 function stepPlayer(dt){
   P.g.group.scale.setScalar(SIZE);const Rs=R*SIZE,RHs=RH*SIZE;_contacts.length=0;
   const act=[btn[0]||key.KeyQ,btn[2]||key.KeyE];
@@ -1582,6 +1589,10 @@ function stepPlayer(dt){
     if(P.proc[k]){
       _pgP.set(0,-0.6,0).addScaledVector(gRt,k?0.6:-0.6).addScaledVector(gFw,-0.5);
       ik(P.g,k,PL[k].cur,_pgP);PL[k].ik=true;
+    }else if(pepMove&&(_pepH.set(P.pos.x+ow[k].x,P.pos.y+ow[k].y,P.pos.z+ow[k].z),pepRest(_pepH,RHs))){
+      // Pepper: arms are cosmetic, but a hand that would clip into the ground/walls rests on the surface instead
+      _pgP.set(0,-0.6,0).addScaledVector(gRt,k?0.6:-0.6).addScaledVector(gFw,-0.5);
+      ik(P.g,k,_pepH,_pgP);PL[k].ik=true;
     }else{
       if(PL[k].ik){ // leave IK pose: restore the rest rotations/scales the old aim() expects
         const r=P.g.rig,wr=r.wrist[k];PL[k].ik=false;
@@ -1956,7 +1967,7 @@ function drawMenu(){
     if(i===menuHover){x.strokeStyle='#fff';x.lineWidth=4;rr(b.x,b.y,b.w,b.h,12);x.stroke()}
     x.fillStyle=fg;x.font='19px "Press Start 2P", Pixelify, WebTag, sans-serif';x.fillText(txt,b.x+b.w/2,b.y+b.h/2+6,b.w-16);
   });
-  x.fillStyle='#888';x.font='12px sans-serif';x.textAlign='center';x.fillText('build: pepper-offline-1',MW/2,MH-5);
+  x.fillStyle='#888';x.font='12px sans-serif';x.textAlign='center';x.fillText('build: pepper-hands-1',MW/2,MH-5);
   menuTex.needsUpdate=true;
 }
 const ctrls=[0,1].map(i=>renderer.xr.getController(i));
